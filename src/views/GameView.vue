@@ -1,10 +1,7 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
-
-// import simple-keyboard library
-import Keyboard from "simple-keyboard";
-import "simple-keyboard/build/css/index.css";
+import VirtualKeyboard from "../components/VirtualKeyboard.vue";
 
 // read the route and navigate
 const route = useRoute();
@@ -17,15 +14,15 @@ const level = Number(route.query.level);
 const question = ref(null);
 const correctAnswer = ref(null);
 
+// deck of questions to avoid repetition and ensure equal probability
+const questionDeck = ref([]);
+
 // game timer (seconds)
 const timeLeft = ref(60);
 let timer = null;
 
 // start time of current question
 let questionStartTime = 0;
-
-// last question to avoid repetition
-let lastQuestion = "";
 
 // game statistics
 const attempts = ref(0);
@@ -41,25 +38,29 @@ const gameOver = ref(false);
 // user input answer
 const userAnswer = ref("");
 
-// simple-keyboard instance
-let keyboard = null;
-
-// level configurations
+// level configurations (cleaned from probability and special rules)
 const levels = {
   1: { tables: [1, 2, 10], range: [1, 10] },
   2: { tables: [3, 4, 5], range: [1, 10] },
   3: { tables: [6, 7, 8, 9], range: [1, 10] },
-  4: {
-    tables: [6, 7, 8, 11],
-    range: [6, 9],
-    special: {
-      table: 11,
-      range: [1, 10],
-      probability: 0.3,
-    },
-  },
+  4: { tables: [6, 7, 8, 11], range: [6, 9] },
   5: { tables: [12, 13], range: [1, 10] },
 };
+
+// handle physical keyboard events
+function handleKeyDown(event) {
+  if (gameOver.value) return;
+
+  const key = event.key;
+
+  if (/[0-9]/.test(key)) {
+    onKeyPress(key);
+  } else if (key === "Backspace") {
+    onKeyPress("{bksp}");
+  } else if (key === "Enter") {
+    onKeyPress("{enter}");
+  }
+}
 
 // validate level and start game
 onMounted(() => {
@@ -68,58 +69,47 @@ onMounted(() => {
     return;
   }
 
-  // generate first question
   generateQuestion();
-
-  // start game timer
   startTimer();
-
-  // initialize simple-keyboard
-  initKeyboard();
+  window.addEventListener("keydown", handleKeyDown);
 });
 
-// destroy keyboard when leaving page
 onBeforeUnmount(() => {
-  if (keyboard) keyboard.destroy();
+  window.removeEventListener("keydown", handleKeyDown);
+  if (timer) clearInterval(timer);
 });
 
-// get a random element from an array
-function random(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
+// fill the deck with all possible combinations for the level
+function fillDeck() {
+  const lvl = levels[level];
+  const newDeck = [];
 
-// get a random number between min and max inclusive
-function randomBetween(min, max) {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
+  lvl.tables.forEach((table) => {
+    for (let m = lvl.range[0]; m <= lvl.range[1]; m++) {
+      newDeck.push({
+        text: `${table} x ${m}`,
+        answer: table * m,
+      });
+    }
+  });
+
+  questionDeck.value = newDeck;
 }
 
 function generateQuestion() {
-  const lvl = levels[level];
-
-  let table;
-  let multiplier;
-
-  // handle special case if exists
-  if (lvl.special && Math.random() < lvl.special.probability) {
-    table = lvl.special.table;
-    multiplier = randomBetween(lvl.special.range[0], lvl.special.range[1]);
-  } else {
-    table = random(lvl.tables.filter((t) => t !== lvl.special?.table));
-    multiplier = randomBetween(lvl.range[0], lvl.range[1]);
+  // if deck is empty, refill it
+  if (questionDeck.value.length === 0) {
+    fillDeck();
   }
 
-  let newQuestion = `${table} x ${multiplier}`;
+  // pick a random index from the deck
+  const randomIndex = Math.floor(Math.random() * questionDeck.value.length);
+  
+  // remove the question from the deck so it doesn't repeat
+  const nextQuestion = questionDeck.value.splice(randomIndex, 1)[0];
 
-  // avoid repeating question
-  while (newQuestion === lastQuestion) {
-    table = random(lvl.tables);
-    multiplier = randomBetween(lvl.range[0], lvl.range[1]);
-    newQuestion = `${table} x ${multiplier}`;
-  }
-
-  question.value = newQuestion;
-  correctAnswer.value = table * multiplier;
-  lastQuestion = newQuestion;
+  question.value = nextQuestion.text;
+  correctAnswer.value = nextQuestion.answer;
 
   // save start time for timing
   questionStartTime = performance.now();
@@ -139,7 +129,7 @@ function startTimer() {
 
 // handle answer submission
 function submitAnswer() {
-  if (gameOver.value) return; // cannot answer after game over
+  if (gameOver.value || userAnswer.value === "") return;
 
   const timeSpent = performance.now() - questionStartTime;
   const isCorrect = Number(userAnswer.value) === correctAnswer.value;
@@ -155,69 +145,36 @@ function submitAnswer() {
   });
 
   userAnswer.value = "";
-  updateKeyboard(""); // reset keyboard input
   generateQuestion();
 }
 
-// virtual keyboard input handler (simple-keyboard)
-function handleInput(num) {
-  if (!gameOver.value) {
-    userAnswer.value += num;
-    updateKeyboard(userAnswer.value);
-  }
-}
-
-// delete last character
-function handleDelete() {
-  if (!gameOver.value) {
-    userAnswer.value = userAnswer.value.slice(0, -1);
-    updateKeyboard(userAnswer.value);
-  }
-}
-
-// update keyboard input display
-function updateKeyboard(value) {
-  if (keyboard) keyboard.setInput(value);
-}
-
-// handle key press from simple-keyboard
+// handle key press from virtual keyboard component
 function onKeyPress(button) {
+  if (gameOver.value) return;
+
   if (button === "{bksp}") {
-    handleDelete();
+    userAnswer.value = userAnswer.value.slice(0, -1);
   } else if (button === "{enter}") {
     submitAnswer();
   } else {
-    handleInput(button);
+    if (/^\d$/.test(button) && userAnswer.value.length < 5) {
+      userAnswer.value += button;
+    }
   }
-}
-
-// initialize simple-keyboard
-function initKeyboard() {
-  keyboard = new Keyboard.default({
-    onKeyPress: onKeyPress,
-    layout: {
-      default: ["1 2 3", "4 5 6", "7 8 9", "{bksp} 0 {enter}"],
-    },
-
-    display: {
-      "{bksp}": "⌫",
-      "{enter}": "OK",
-    },
-  });
 }
 
 // restart current level
 function restartLevel() {
+  if (timer) clearInterval(timer);
   timeLeft.value = 60;
   attempts.value = 0;
   correct.value = 0;
   incorrect.value = 0;
   history.value = [];
   gameOver.value = false;
+  questionDeck.value = []; 
 
   userAnswer.value = "";
-  updateKeyboard("");
-
   generateQuestion();
   startTimer();
 }
@@ -225,32 +182,29 @@ function restartLevel() {
 
 <template>
   <div class="p-6 max-w-md mx-auto text-center">
-    <!-- timer -->
     <h1 class="text-xl font-semibold mb-4">
       {{ $t("game.time") }}: {{ timeLeft }}
     </h1>
 
-    <!-- question -->
     <h2 class="text-3xl font-bold my-6">
       {{ question }}
     </h2>
 
-    <!-- user answer -->
-    <div class="text-3xl mb-6 bg-gray-100 p-4 rounded">
+    <div class="text-3xl mb-6 bg-gray-100 p-4 rounded h-20 flex items-center justify-center">
       {{ userAnswer || "_" }}
     </div>
 
-    <!-- simple-keyboard container -->
-    <div class="simple-keyboard"></div>
+    <VirtualKeyboard 
+      :input="userAnswer" 
+      @keypress="onKeyPress" 
+    />
 
-    <!-- statistics (always visible) -->
     <div class="mt-6 bg-gray-100 p-4 rounded text-center">
       <p>{{ $t("game.attempts") }}: {{ attempts }}</p>
       <p class="text-green-600">{{ $t("game.correct") }}: {{ correct }}</p>
       <p class="text-red-600">{{ $t("game.incorrect") }}: {{ incorrect }}</p>
     </div>
 
-    <!-- results & history (only when game is over) -->
     <div v-if="gameOver" class="mt-6 bg-gray-100 p-4 rounded text-center">
       <h3 class="mt-2 font-semibold mb-2">{{ $t("game.history") }}</h3>
       <div
@@ -264,7 +218,6 @@ function restartLevel() {
       </div>
     </div>
 
-    <!-- buttons -->
     <div class="flex justify-center mt-4 gap-x-4">
       <button
         class="bg-blue-500 text-white p-2 rounded hover:bg-blue-600"

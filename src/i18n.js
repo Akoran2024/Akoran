@@ -17,6 +17,8 @@ const messages = {
       level5: "Nivel 5: Tablas del 12 y 13",
     },
     game: {
+      level: "Nivel {n}",
+      start: "EMPEZAR",
       time: "Tiempo",
       attempts: "Intentos",
       correct: "Aciertos",
@@ -46,6 +48,8 @@ const messages = {
       level5: "Level 5: Tables of 12 and 13",
     },
     game: {
+      level: "Level {n}",
+      start: "START",
       time: "Time",
       attempts: "Attempts",
       correct: "Correct",

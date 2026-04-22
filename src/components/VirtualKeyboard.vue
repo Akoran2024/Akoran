@@ -26,14 +26,17 @@ onMounted(() => {
     },
   });
 
-  // Sync initial value
+  // sync initial value
   keyboard.setInput(props.input);
 });
 
-// Keep keyboard internal state synced with parent input
-watch(() => props.input, (newVal) => {
-  if (keyboard) keyboard.setInput(newVal);
-});
+// keep keyboard internal state synced with parent input
+watch(
+  () => props.input,
+  (newVal) => {
+    if (keyboard) keyboard.setInput(newVal);
+  },
+);
 
 onBeforeUnmount(() => {
   if (keyboard) keyboard.destroy();

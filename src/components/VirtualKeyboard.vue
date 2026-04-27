@@ -14,6 +14,17 @@ const emit = defineEmits(["keypress"]);
 
 let keyboard = null;
 
+function handleKeyDown(event) {
+  const key = event.key;
+  if (/[0-9]/.test(key)) {
+    emit("keypress", key);
+  } else if (key === "Backspace") {
+    emit("keypress", "{bksp}");
+  } else if (key === "Enter") {
+    emit("keypress", "{enter}");
+  }
+}
+
 onMounted(() => {
   keyboard = new Keyboard.default({
     onKeyPress: (button) => emit("keypress", button),
@@ -28,6 +39,8 @@ onMounted(() => {
 
   // sync initial value
   keyboard.setInput(props.input);
+
+  window.addEventListener("keydown", handleKeyDown);
 });
 
 // keep keyboard internal state synced with parent input
@@ -39,6 +52,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleKeyDown);
   if (keyboard) keyboard.destroy();
 });
 </script>
